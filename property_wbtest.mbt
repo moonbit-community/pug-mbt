@@ -26,7 +26,7 @@ fn gen_ident(
   len_min~ : Int32 = 1,
   len_max~ : Int32 = 8,
 ) -> @gen.Generator[String] {
-  @gen.int_range(len_min, len_max).flat_map(fn(len) {
+  @gen.int_range(inclusive=false, len_min, len_max).flat_map(fn(len) {
     @gen.Generator::array_with_size(gen_ident_char(), len + 1).map(
       chars_to_string,
     )
@@ -53,7 +53,7 @@ fn gen_safe_char() -> @gen.Generator[Char] {
 
 ///|
 fn gen_safe_text() -> @gen.Generator[String] {
-  @gen.int_range(0, 12).flat_map(fn(len) {
+  @gen.int_range(inclusive=false, 0, 12).flat_map(fn(len) {
     @gen.Generator::array_with_size(gen_safe_char(), len).map(chars_to_string)
   })
 }
@@ -76,14 +76,14 @@ fn gen_attribute() -> @gen.Generator[Attribute] {
 
 ///|
 fn gen_attributes(limit : Int32) -> @gen.Generator[Array[Attribute]] {
-  @gen.int_range(0, limit).flat_map(fn(n) {
+  @gen.int_range(inclusive=false, 0, limit).flat_map(fn(n) {
     @gen.Generator::array_with_size(gen_attribute(), n)
   })
 }
 
 ///|
 fn gen_classes(limit : Int32) -> @gen.Generator[Array[String]] {
-  @gen.int_range(0, limit).flat_map(fn(n) {
+  @gen.int_range(inclusive=false, 0, limit).flat_map(fn(n) {
     @gen.Generator::array_with_size(gen_ident(), n)
   })
 }
@@ -124,7 +124,7 @@ fn gen_children(size : Int32) -> @gen.Generator[Array[Node]] {
   if size <= 0 {
     @gen.pure([])
   } else {
-    @gen.int_range(0, 3).flat_map(fn(n) {
+    @gen.int_range(inclusive=false, 0, 3).flat_map(fn(n) {
       @gen.Generator::array_with_size(gen_node().resize(size), n)
     })
   }
@@ -133,7 +133,7 @@ fn gen_children(size : Int32) -> @gen.Generator[Array[Node]] {
 ///|
 fn gen_document() -> @gen.Generator[Document] {
   @gen.sized(fn(size) {
-    let root_count_gen = @gen.int_range(1, 4)
+    let root_count_gen = @gen.int_range(inclusive=false, 1, 4)
     root_count_gen.flat_map(fn(n) {
       @gen.Generator::array_with_size(gen_node().resize(size), n).map(fn(
         nodes,

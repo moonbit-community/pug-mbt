@@ -1,7 +1,6 @@
 import {
   "moonbitlang/core/env",
   "Milky2018/pug",
-  "moonbitlang/x/sys",
   "moonbitlang/x/codec/base64",
   "moonbitlang/core/encoding/utf8",
 }

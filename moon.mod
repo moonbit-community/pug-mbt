@@ -1,9 +1,9 @@
 name = "Milky2018/pug"
 
-version = "0.1.2"
+version = "0.1.3"
 
 import {
-  "moonbitlang/x@0.5.7",
+  "moonbitlang/x@0.5.9",
 }
 
 readme = "README.mbt.md"

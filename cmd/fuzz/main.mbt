@@ -26,13 +26,13 @@ fn main {
   let args = cli_args()
   if args.length() < 2 {
     println("usage: fuzz <base64-pug-source>")
-    @sys.exit(2)
+    @env.exit(2)
   }
   let b64 = args[1]
   try @base64.decode(b64) catch {
     e => {
       println("base64 decode error: \{Repr(e)}")
-      @sys.exit(2)
+      @env.exit(2)
     }
   } noraise {
     bytes =>
@@ -40,7 +40,7 @@ fn main {
         e => {
           let _ = e
           println("utf8 decode error")
-          @sys.exit(2)
+          @env.exit(2)
         }
       } noraise {
         src => {

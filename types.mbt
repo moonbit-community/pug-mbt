@@ -133,7 +133,7 @@ pub enum Node {
     classes~ : Array[String],
     attributes~ : Array[Attribute],
     children~ : Array[Node],
-    self_closing~ : Bool
+    self_closing~ : Bool,
   )
   /// Plain text content
   Text(String)
@@ -150,7 +150,7 @@ pub enum Node {
     condition~ : String,
     if_true~ : Array[Node],
     if_false~ : Array[Node],
-    is_unless~ : Bool
+    is_unless~ : Bool,
   )
   /// Each loop (each item in collection)
   Each(
@@ -158,13 +158,13 @@ pub enum Node {
     index_var~ : String, // Empty string if no index variable
     collection~ : String,
     body~ : Array[Node],
-    else_body~ : Array[Node]
+    else_body~ : Array[Node],
   ) // For "each ... else" when collection is empty
   /// Case/switch statement
   Case(
     expr~ : String, // Variable to match against
     cases~ : Array[(String, Array[Node])], // (value, body) pairs for when clauses
-    default~ : Array[Node]
+    default~ : Array[Node],
   ) // Default case body
   /// When clause (used during parsing, not in final AST)
   When(value~ : String, body~ : Array[Node])
@@ -174,14 +174,14 @@ pub enum Node {
   MixinDef(
     name~ : String,
     params~ : Array[(String, String)],
-    body~ : Array[Node]
+    body~ : Array[Node],
   )
   /// Mixin call (block is content passed to the mixin, attrs are extra attributes)
   MixinCall(
     name~ : String,
     args~ : Array[String],
     block~ : Array[Node],
-    attrs~ : Array[(String, String)]
+    attrs~ : Array[(String, String)],
   )
   /// Block placeholder (renders mixin block content)
   Block

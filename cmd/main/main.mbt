@@ -74,7 +74,7 @@ fn print_help() -> Unit {
 
 ///|
 fn print_version() -> Unit {
-  println("pug version 0.1.2 (MoonBit)")
+  println("pug version 0.1.3 (MoonBit)")
 }
 
 ///|
@@ -120,7 +120,7 @@ fn parse_args(args : Array[String]) -> Options {
       opts.files.push(arg)
     } else {
       log_error("Unknown option: \{arg}")
-      @sys.exit(1)
+      @env.exit(1)
     }
     i += 1
   }
@@ -136,7 +136,7 @@ fn load_locals(path : String) -> @pug.Locals {
   let content = @fs.read_file_to_string(path) catch {
     e => {
       log_error("Error reading locals file: \{Repr(e)}")
-      @sys.exit(1)
+      @env.exit(1)
       ""
     }
   }
@@ -205,7 +205,7 @@ fn process_file(path : String, opts : Options, locals : @pug.Locals) -> Unit {
   let raw_html = @pug.render_file_with_locals(path, locals) catch {
     e => {
       log_error("Error rendering \{path}: \{Repr(e)}")
-      @sys.exit(1)
+      @env.exit(1)
       ""
     }
   }
@@ -219,7 +219,7 @@ fn process_file(path : String, opts : Options, locals : @pug.Locals) -> Unit {
     @fs.write_string_to_file(out_path, html) catch {
       e => {
         log_error("Error writing \{out_path}: \{Repr(e)}")
-        @sys.exit(1)
+        @env.exit(1)
       }
     }
     if !opts.silent {
@@ -296,7 +296,7 @@ fn process_directory(
   let entries = @fs.read_dir(path) catch {
     e => {
       log_error("Error reading directory \{path}: \{Repr(e)}")
-      @sys.exit(1)
+      @env.exit(1)
       []
     }
   }
@@ -347,7 +347,7 @@ fn main {
       @fs.create_dir(opts.out_dir) catch {
         e => {
           log_error("Error creating output directory: \{Repr(e)}")
-          @sys.exit(1)
+          @env.exit(1)
         }
       }
     }
