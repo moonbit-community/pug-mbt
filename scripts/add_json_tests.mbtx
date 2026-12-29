@@ -1,0 +1,335 @@
+----
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+}
+----
+
+///|
+/// Transform tests to add `@json.json_inspect(@pug.parse(...))` alongside render tests.
+///
+/// Current pattern:
+///   let html = render("...")
+///   @json.json_inspect(html, content="...")
+///
+/// New pattern:
+///   inspect(@pug.render("..."), content="...")
+///   @json.json_inspect(@pug.parse("..."))
+
+///|
+fn trim_start_spaces(s : StringView) -> StringView {
+  s.trim_start(char_set=" \t\r\u000b\u000c")
+}
+
+///|
+fn trim_end_spaces(s : StringView) -> StringView {
+  s.trim_end(char_set=" \t\r\u000b\u000c")
+}
+
+///|
+fn trim_spaces(s : StringView) -> StringView {
+  s.trim(char_set=" \t\r\u000b\u000c")
+}
+
+///|
+fn trim_ws(s : StringView) -> StringView {
+  s.trim(char_set=" \t\r\n\u000b\u000c")
+}
+
+///|
+fn split_leading_spaces(s : StringView) -> (StringView, StringView) {
+  let rest = trim_start_spaces(s)
+  let indent_len = s.length() - rest.length()
+  (s[:indent_len], rest)
+}
+
+///|
+fn strip_required_spaces(s : StringView) -> StringView? {
+  let rest = trim_start_spaces(s)
+  if rest.length() == s.length() {
+    None
+  } else {
+    Some(rest)
+  }
+}
+
+///|
+struct RenderCall {
+  indent : StringView
+  func : StringView
+  args : StringView
+}
+
+///|
+/// Match `^(\s*)let\s+html\s*=\s*(render(?:_pretty|_with_locals)?)\((.+)\)\s*$`.
+fn parse_render_line(line : StringView) -> RenderCall? {
+  let (indent, rest) = split_leading_spaces(line)
+  guard rest.strip_prefix("let") is Some(rest) else { return None }
+  guard strip_required_spaces(rest) is Some(rest) else { return None }
+  guard rest.strip_prefix("html") is Some(rest) else { return None }
+  let rest = trim_start_spaces(rest)
+  guard rest.strip_prefix("=") is Some(rest) else { return None }
+  let rest = trim_start_spaces(rest)
+  let (func, after_lparen) : (StringView, StringView) = if rest.strip_prefix(
+      "render_with_locals(",
+    )
+    is Some(after) {
+    ("render_with_locals", after)
+  } else if rest.strip_prefix("render_pretty(") is Some(after) {
+    ("render_pretty", after)
+  } else if rest.strip_prefix("render(") is Some(after) {
+    ("render", after)
+  } else {
+    return None
+  }
+  let trimmed = trim_end_spaces(after_lparen)
+  guard trimmed.strip_suffix(")") is Some(args) && !args.is_empty() else {
+    return None
+  }
+  Some({ indent, func, args, })
+}
+
+///|
+/// Match `^\s*@json\.(?:json_)?inspect\(html,\s*content=(.+)\)\s*$`.
+fn parse_single_line_inspect(line : StringView) -> StringView? {
+  let trimmed = trim_spaces(line)
+  let rest : StringView = if trimmed.strip_prefix("@json.json_inspect(")
+    is Some(after) {
+    after
+  } else if trimmed.strip_prefix("@json.inspect(") is Some(after) {
+    after
+  } else {
+    return None
+  }
+  guard rest.strip_suffix(")") is Some(inner) else { return None }
+  guard inner.strip_prefix("html,") is Some(after_comma) else { return None }
+  let after_comma = trim_start_spaces(after_comma)
+  guard after_comma.strip_prefix("content=") is Some(content_val) &&
+    !content_val.is_empty() else {
+    return None
+  }
+  Some(content_val)
+}
+
+///|
+/// Match `^\s*let\s+pug\s*=\s*$`.
+fn is_let_pug_line(line : StringView) -> Bool {
+  let rest = trim_spaces(line)
+  guard rest.strip_prefix("let") is Some(rest) else { return false }
+  guard strip_required_spaces(rest) is Some(rest) else { return false }
+  guard rest.strip_prefix("pug") is Some(rest) else { return false }
+  trim_start_spaces(rest) == "="
+}
+
+///|
+fn is_multiline_inspect_start(line : StringView) -> Bool {
+  let trimmed = trim_spaces(line)
+  trimmed == "@json.json_inspect(" || trimmed == "@json.inspect("
+}
+
+///|
+fn paren_delta(line : StringView) -> Int32 {
+  let mut delta = 0
+  for ch in line {
+    if ch == '(' {
+      delta += 1
+    } else if ch == ')' {
+      delta -= 1
+    }
+  }
+  delta
+}
+
+///|
+/// Extract content value matching `content\s*=\s*(.+?)\s*,?\s*\)\s*$` (DOTALL).
+fn extract_multiline_content(full_inspect : StringView) -> StringView? {
+  let mut rest = full_inspect
+  let mut after_eq : StringView? = None
+  while rest.find("content") is Some(idx) {
+    let candidate = rest[idx + 7:]
+    let after_content = trim_ws(candidate)
+    if after_content.strip_prefix("=") is Some(rhs) {
+      after_eq = Some(trim_ws(rhs))
+      break
+    }
+    rest = candidate
+  }
+  guard after_eq is Some(value) else { return None }
+  let value = trim_ws(value)
+  guard value.strip_suffix(")") is Some(value) else { return None }
+  let value = trim_ws(value)
+  let value = match value.strip_suffix(",") {
+    Some(without_comma) => trim_ws(without_comma)
+    None => value
+  }
+  if value.is_empty() {
+    None
+  } else {
+    Some(value)
+  }
+}
+
+///|
+fn extract_source(func : StringView, args : StringView) -> StringView {
+  if func == "render_with_locals" {
+    match args.rev_find(",") {
+      Some(idx) => trim_spaces(args[:idx])
+      None => trim_spaces(args)
+    }
+  } else {
+    args
+  }
+}
+
+///|
+fn transform_content(content : String) -> (String, Bool) {
+  let lines : Array[String] = content
+    .split("\n")
+    .map(v => v.to_owned())
+    .collect()
+  let result : Array[String] = []
+  let mut changed = false
+  let mut i = 0
+  while i < lines.length() {
+    let line = lines[i]
+
+    // Pattern 1: Single-line render
+    // let html = render("...")
+    // @json.json_inspect(html, content="...")
+    if parse_render_line(line) is Some(call) && i + 1 < lines.length() {
+      if parse_single_line_inspect(lines[i + 1]) is Some(content_val) {
+        let source = extract_source(call.func, call.args)
+        result.push(
+          "\{call.indent}inspect(@pug.\{call.func}(\{call.args}), content=\{content_val})",
+        )
+        result.push("\{call.indent}@json.json_inspect(@pug.parse(\{source}))")
+        i += 2
+        changed = true
+        continue
+      }
+    }
+
+    // Pattern 2: Multi-line render with pug variable
+    // let pug =
+    //   #|...
+    // let html = render(pug)
+    // @json.json_inspect(html, content=...)
+    if is_let_pug_line(line) {
+      let pug_lines : Array[String] = [line]
+      let mut j = i + 1
+      while j < lines.length() && trim_spaces(lines[j]).has_prefix("#|") {
+        pug_lines.push(lines[j])
+        j += 1
+      }
+      if j + 1 < lines.length() &&
+        parse_render_line(lines[j]) is Some(call) &&
+        parse_single_line_inspect(lines[j + 1]) is Some(content_val) {
+        for pl in pug_lines {
+          result.push(pl)
+        }
+        let source = extract_source(call.func, call.args)
+        result.push(
+          "\{call.indent}inspect(@pug.\{call.func}(\{call.args}), content=\{content_val})",
+        )
+        result.push("\{call.indent}@json.json_inspect(@pug.parse(\{source}))")
+        i = j + 2
+        changed = true
+        continue
+      }
+    }
+
+    // Pattern 3: Multi-line inspect
+    // let html = render(...)
+    // @json.json_inspect(
+    //   html,
+    //   content=...,
+    // )
+    if parse_render_line(line) is Some(call) &&
+      i + 1 < lines.length() &&
+      is_multiline_inspect_start(lines[i + 1]) {
+      let mut j = i + 1
+      let inspect_lines : Array[String] = []
+      let mut paren_depth = 0
+      while j < lines.length() {
+        inspect_lines.push(lines[j])
+        paren_depth += paren_delta(lines[j])
+        if paren_depth == 0 {
+          break
+        }
+        j += 1
+      }
+      let full_inspect = inspect_lines.join("\n")
+      if extract_multiline_content(full_inspect) is Some(content_val) {
+        let source = extract_source(call.func, call.args)
+        result.push("\{call.indent}inspect(")
+        result.push("\{call.indent}  @pug.\{call.func}(\{call.args}),")
+        result.push("\{call.indent}  content=\{content_val},")
+        result.push("\{call.indent})")
+        result.push("\{call.indent}@json.json_inspect(@pug.parse(\{source}))")
+        i = j + 1
+        changed = true
+        continue
+      }
+    }
+
+    result.push(line)
+    i += 1
+  }
+  (result.join("\n"), changed)
+}
+
+///|
+async fn process_file(filepath : String) -> Bool {
+  let content = @fs.read_text(filepath)
+  let (updated, changed) = transform_content(content)
+  if changed {
+    @fs.write_text(filepath, updated, create_mode=CreateOrTruncate)
+  }
+  changed
+}
+
+///|
+async fn resolve_project_dir(args : Array[String]) -> String {
+  if args.length() > 1 {
+    let arg = args[1]
+    if arg == "-h" || arg == "--help" {
+      println("Usage: moon run scripts/add_json_tests.mbtx [PROJECT_DIR]")
+      println(
+        "Transform *_test.mbt files to add @json.json_inspect(@pug.parse(...)) alongside render tests.",
+      )
+      @env.exit(0)
+    }
+    return arg
+  }
+  if @fs.exists("moon.mod") || @fs.exists("moon.mod.json") {
+    "."
+  } else if @fs.exists("../moon.mod") || @fs.exists("../moon.mod.json") {
+    ".."
+  } else {
+    "."
+  }
+}
+
+///|
+fn main {
+  let project_dir = resolve_project_dir(@env.args())
+  let entries = @fs.readdir(project_dir)
+  entries.sort_by((a, b) => a.lexical_compare(b))
+  for name in entries {
+    if !name.has_suffix("_test.mbt") {
+      continue
+    }
+    let filepath = (@path.Path(project_dir) / @path.Path(name)).to_string()
+    if @fs.kind(filepath) != Regular {
+      continue
+    }
+    println("Processing \{name}...")
+    if process_file(filepath) {
+      println("  Updated \{name}")
+    } else {
+      println("  No changes to \{name}")
+    }
+  }
+}
